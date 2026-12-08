@@ -95,13 +95,15 @@ impl PlainStorageLsnPrivateData {
     pub fn new(
         index_pointer_to_node: IndexPointer,
         heap_pointer: HeapPointer,
-        disk_neighbors: Vec<ItemPointer>,
+        disk_neighbors: Option<Vec<ItemPointer>>,
         gns: &mut GraphNeighborStore,
         storage: &PlainStorage,
         stats: &mut PruneNeighborStats,
     ) -> Self {
         let neighbors = match gns {
-            GraphNeighborStore::Disk => disk_neighbors,
+            GraphNeighborStore::Disk => {
+                disk_neighbors.expect("disk neighbors must be read for a Disk store")
+            }
             GraphNeighborStore::Builder(b) => {
                 b.get_neighbors(index_pointer_to_node, storage, stats)
             }
@@ -251,7 +253,10 @@ impl Storage for PlainStorage<'_> {
             (
                 distance,
                 node.heap_item_pointer.deserialize_item_pointer(),
-                node.get_index_pointer_to_neighbors(),
+                // Only a Disk store reads neighbors from the node itself;
+                // skip the copy during builds.
+                matches!(gns, GraphNeighborStore::Disk)
+                    .then(|| node.get_index_pointer_to_neighbors()),
             )
         };
 
@@ -305,7 +310,8 @@ impl Storage for PlainStorage<'_> {
                 (
                     distance,
                     node_neighbor.heap_item_pointer.deserialize_item_pointer(),
-                    node_neighbor.get_index_pointer_to_neighbors(),
+                    matches!(gns, GraphNeighborStore::Disk)
+                        .then(|| node_neighbor.get_index_pointer_to_neighbors()),
                 )
             };
             let lsn = ListSearchNeighbor::new(

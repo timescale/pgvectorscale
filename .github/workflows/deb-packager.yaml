@@ -29,6 +29,8 @@ jobs:
             version: "17.0"
           - major: 18
             version: "18.0"
+          - major: 19
+            version: "19.0"
         platform:
           - type: amd64
             runs_on: ubuntu-latest
@@ -81,7 +83,7 @@ jobs:
       uses: ./.github/actions/install-pgrx
       with:
         pg-install-dir: ~/${{ env.PG_INSTALL_DIR }}
-        pgrx-version: 0.19.2
+        pgrx-version: 0.19.5
 
     - name: Build Deb
       id: debbuild

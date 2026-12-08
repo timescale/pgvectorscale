@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         pgvector:
-          - version: 0.8.6
+          - version: 0.8.7
         pg:
           - major: 14
             version: "14.13"
@@ -24,7 +24,7 @@ jobs:
           - major: 18
             version: "18.0"
           - major: 19
-            version: "19beta4"
+            version: "19.0"
     env:
       PG_SRC_DIR: pgbuild
       PG_INSTALL_DIR: postgresql
@@ -70,7 +70,7 @@ jobs:
         uses: ./.github/actions/install-pgrx
         with:
           pg-install-dir: ~/${{ env.PG_INSTALL_DIR }}
-          pgrx-version: 0.19.2
+          pgrx-version: 0.19.5
 
       - name: Build and install pgvectorscale
         run: |

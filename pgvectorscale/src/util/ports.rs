@@ -115,26 +115,6 @@ pub const BUFFER_LOCK_EXCLUSIVE: BufferLockMode = pg_sys::BUFFER_LOCK_EXCLUSIVE 
 #[cfg(feature = "pg19")]
 pub const BUFFER_LOCK_EXCLUSIVE: BufferLockMode = pg_sys::BufferLockMode::BUFFER_LOCK_EXCLUSIVE;
 
-/// The effective `log_min_messages` setting for this backend.
-///
-/// PG19 made `log_min_messages` an array indexed by backend type, so it can no
-/// longer be read as a plain scalar GUC.
-///
-/// # Safety
-///
-/// Must be called from a backend, i.e. after `MyBackendType` is set.
-#[cfg(not(feature = "pg19"))]
-pub unsafe fn log_min_messages() -> c_int {
-    pg_sys::log_min_messages
-}
-
-#[cfg(feature = "pg19")]
-pub unsafe fn log_min_messages() -> c_int {
-    *std::ptr::addr_of!(pg_sys::log_min_messages)
-        .cast::<c_int>()
-        .add(pg_sys::MyBackendType as usize)
-}
-
 pub unsafe fn slot_getattr(
     slot: &PgBox<TupleTableSlot>,
     attnum: pg_sys::AttrNumber,

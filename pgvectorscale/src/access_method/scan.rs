@@ -437,12 +437,9 @@ fn get_tuple(
 
 #[pg_guard]
 pub extern "C-unwind" fn amendscan(scan: pg_sys::IndexScanDesc) {
-    let min_level = unsafe {
-        let l = crate::util::ports::log_min_messages();
-        let c = pg_sys::client_min_messages;
-        std::cmp::min(l, c)
-    };
-    if min_level <= pg_sys::DEBUG1 as _ {
+    // Gather and log query stats only if DEBUG1 would reach the server log
+    // or the client.
+    if unsafe { pg_sys::message_level_is_interesting(pg_sys::DEBUG1 as _) } {
         let scan: PgBox<pg_sys::IndexScanDescData> = unsafe { PgBox::from_pg(scan) };
         let state =
             unsafe { (scan.opaque as *mut TSVScanState).as_mut() }.expect("no scandesc state");
