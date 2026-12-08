@@ -117,8 +117,8 @@ pub fn distance_l2_unoptimized(a: &[f32], b: &[f32]) -> f32 {
 }
 
 /* PQ computes distances on subsegments that have few dimensions (e.g. 6). This function optimizes that.
-* We optimize by telling the compiler exactly how long the slices are. This allows the compiler to figure
-* out SIMD optimizations. Look at the benchmark results. */
+ * We optimize by telling the compiler exactly how long the slices are. This allows the compiler to figure
+ * out SIMD optimizations. Look at the benchmark results. */
 #[inline]
 pub fn distance_l2_optimized_for_few_dimensions(a: &[f32], b: &[f32]) -> f32 {
     let norm: f32 = match a.len() {
