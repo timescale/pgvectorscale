@@ -669,7 +669,8 @@ pub extern "C-unwind" fn _vectorscale_build_main(
     }
     debug1!("Worker should initialize: {}", should_initialize);
 
-    let (heap_lockmode, index_lockmode) = if params.is_concurrent {
+    // Match the locks held by the leader, as in _bt_parallel_build_main.
+    let (heap_lockmode, index_lockmode) = if !params.is_concurrent {
         (
             pg_sys::ShareLock as pg_sys::LOCKMODE,
             pg_sys::AccessExclusiveLock as pg_sys::LOCKMODE,

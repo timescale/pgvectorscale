@@ -82,7 +82,7 @@ jobs:
           # Reinitialize pgrx to ensure it uses the correct PostgreSQL version
           cargo pgrx init --pg${{ matrix.pg.major }}=$PG_CONFIG
           # Install with explicit version matching
-          cargo pgrx install --no-default-features --features pg${{ matrix.pg.major }}
+          cargo pgrx install --no-default-features --features "pg${{ matrix.pg.major }}${{ matrix.pg.major >= 17 && ',build_parallel' || '' }}"
 
       - name: Install Python dependencies
         run: |
