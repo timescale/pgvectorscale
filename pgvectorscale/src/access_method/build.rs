@@ -685,6 +685,8 @@ pub extern "C-unwind" fn _vectorscale_build_main(
     let heaprel = unsafe { pg_sys::table_open(params.heaprelid, heap_lockmode) };
     let indexrel = unsafe { pg_sys::index_open(params.indexrelid, index_lockmode) };
     let index_info = unsafe { pg_sys::BuildIndexInfo(indexrel) };
+    // BuildIndexInfo defaults to a non-concurrent scan regardless of the leader's snapshot.
+    unsafe { (*index_info).ii_Concurrent = params.is_concurrent };
     let heap_relation = unsafe { PgRelation::from_pg(heaprel) };
     let index_relation = unsafe { PgRelation::from_pg(indexrel) };
     let meta_page = MetaPage::fetch(&index_relation);
