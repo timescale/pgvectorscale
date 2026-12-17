@@ -669,7 +669,8 @@ pub extern "C-unwind" fn _vectorscale_build_main(
     }
     debug1!("Worker should initialize: {}", should_initialize);
 
-    let (heap_lockmode, index_lockmode) = if params.is_concurrent {
+    // Match the locks held by the leader, as in _bt_parallel_build_main.
+    let (heap_lockmode, index_lockmode) = if !params.is_concurrent {
         (
             pg_sys::ShareLock as pg_sys::LOCKMODE,
             pg_sys::AccessExclusiveLock as pg_sys::LOCKMODE,
@@ -684,6 +685,8 @@ pub extern "C-unwind" fn _vectorscale_build_main(
     let heaprel = unsafe { pg_sys::table_open(params.heaprelid, heap_lockmode) };
     let indexrel = unsafe { pg_sys::index_open(params.indexrelid, index_lockmode) };
     let index_info = unsafe { pg_sys::BuildIndexInfo(indexrel) };
+    // BuildIndexInfo defaults to a non-concurrent scan regardless of the leader's snapshot.
+    unsafe { (*index_info).ii_Concurrent = params.is_concurrent };
     let heap_relation = unsafe { PgRelation::from_pg(heaprel) };
     let index_relation = unsafe { PgRelation::from_pg(indexrel) };
     let meta_page = MetaPage::fetch(&index_relation);

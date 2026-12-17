@@ -59,6 +59,37 @@ def test_diskann_index_creation(db_conn, clean_db):
 
 
 @pytest.mark.integration
+def test_concurrent_parallel_index_build(db_conn, clean_db):
+    if db_conn.server_version < 170000:
+        pytest.skip("Parallel DiskANN builds require PostgreSQL 17 or later")
+
+    with db_conn.cursor() as cur:
+        cur.execute("CREATE TABLE test_embeddings (embedding vector(3))")
+        cur.execute("""
+            INSERT INTO test_embeddings
+            SELECT ARRAY[i, 1, 2]::vector FROM generate_series(1, 1000) AS i
+        """)
+        cur.execute("ANALYZE test_embeddings")
+        cur.execute("SET diskann.force_parallel_workers = 2")
+
+        for statement in (
+            "CREATE INDEX CONCURRENTLY test_diskann_idx ON test_embeddings "
+            "USING diskann (embedding vector_cosine_ops)",
+            "REINDEX INDEX CONCURRENTLY test_diskann_idx",
+        ):
+            db_conn.notices.clear()
+            cur.execute(statement)
+            assert any("Parallel build with 2 workers" in n for n in db_conn.notices)
+            assert not any("No workers launched" in n for n in db_conn.notices)
+
+            cur.execute("""
+                SELECT indisvalid, indisready FROM pg_index
+                WHERE indexrelid = 'test_diskann_idx'::regclass
+            """)
+            assert cur.fetchone() == (True, True)
+
+
+@pytest.mark.integration
 def test_vector_insert_and_query(db_conn, clean_db):
     """Test basic vector insertion and similarity queries."""
     dimensions = 4
