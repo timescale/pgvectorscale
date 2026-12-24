@@ -337,6 +337,27 @@ fn benchmark_distance_xor(c: &mut Criterion) {
     });
 }
 
+fn benchmark_distance_xor_batch(c: &mut Criterion) {
+    use rand::{rngs::SmallRng, Rng, SeedableRng};
+
+    const PAIRS: usize = 512;
+    let mut rng = SmallRng::seed_from_u64(42);
+    let mut group = c.benchmark_group("Distance xor batch");
+    group.throughput(criterion::Throughput::Elements(PAIRS as u64));
+
+    for words in [12, 16, 24, 26, 27, 32, 48, 50, 96] {
+        let inputs: Vec<u64> = (0..PAIRS * 2 * words).map(|_| rng.gen()).collect();
+        group.bench_function(format!("{words} words"), |b| {
+            b.iter(|| {
+                for pair in inputs.chunks_exact(2 * words) {
+                    let (lhs, rhs) = pair.split_at(words);
+                    black_box(distance_xor_optimized(black_box(lhs), black_box(rhs)));
+                }
+            })
+        });
+    }
+}
+
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 criterion_group!(
     benches,
@@ -345,6 +366,7 @@ criterion_group!(
     benchmark_distance_x86_unaligned_vectors,
     benchmark_distance_x86_aligned_vectors,
     benchmark_distance_xor,
+    benchmark_distance_xor_batch,
 );
 #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
 criterion_group!(
@@ -352,6 +374,7 @@ criterion_group!(
     benchmark_distance,
     benchmark_distance_few_dimensions,
     benchmark_distance_xor,
+    benchmark_distance_xor_batch,
 );
 
 criterion_main!(benches);
