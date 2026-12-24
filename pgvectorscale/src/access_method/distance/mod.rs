@@ -252,19 +252,42 @@ pub fn preprocess_cosine(a: &mut [f32]) {
     }
 }
 
+// N == 0 denotes the variable-length arm. Keep other lengths constant
+// across the target feature boundary so LLVM can still unroll the loop.
+#[inline(always)]
+fn xor_count<const N: usize>(a: &[u64], b: &[u64]) -> usize {
+    let (a, b) = if N == 0 { (a, b) } else { (&a[..N], &b[..N]) };
+    a.iter()
+        .zip(b)
+        .map(|(&x, &y)| (x ^ y).count_ones() as usize)
+        .sum()
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx512vpopcntdq,avx512vl")]
+unsafe fn distance_xor_vpopcnt<const N: usize>(a: &[u64], b: &[u64]) -> usize {
+    xor_count::<N>(a, b)
+}
+
 macro_rules! xor_arm {
-    ($a: expr, $b: expr, $sz: expr) => {
-        $a[..$sz]
-            .iter()
-            .zip($b[..$sz].iter())
-            .map(|(&l, &r)| (l ^ r).count_ones() as usize)
-            .sum()
-    };
+    ($a:expr, $b:expr, $sz:expr) => {{
+        // Skip feature checks at compile time for short vectors.
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        if ($sz == 0 || $sz >= 32)
+            && is_x86_feature_detected!("avx512vpopcntdq")
+            && is_x86_feature_detected!("avx512vl")
+        {
+            // SAFETY: both target features are detected above.
+            return unsafe { distance_xor_vpopcnt::<$sz>($a, $b) };
+        }
+        xor_count::<$sz>($a, $b)
+    }};
 }
 
 #[inline(always)]
 pub fn distance_xor_optimized(a: &[u64], b: &[u64]) -> usize {
     match a.len() {
+        0 => 0,
         1 => xor_arm!(a, b, 1),
         2 => xor_arm!(a, b, 2),
         3 => xor_arm!(a, b, 3),
@@ -314,11 +337,7 @@ pub fn distance_xor_optimized(a: &[u64], b: &[u64]) -> usize {
         47 => xor_arm!(a, b, 47),
         48 => xor_arm!(a, b, 48),
         49 => xor_arm!(a, b, 49),
-        _ => a
-            .iter()
-            .zip(b.iter())
-            .map(|(&l, &r)| (l ^ r).count_ones() as usize)
-            .sum(),
+        _ => xor_arm!(a, b, 0),
     }
 }
 
@@ -433,3 +452,46 @@ macro_rules! inner_product_simd_body {
     }};
 }
 pub(crate) use inner_product_simd_body;
+
+#[cfg(test)]
+mod xor_tests {
+    use super::*;
+
+    #[test]
+    fn xor_matches_bitwise_distance_for_unrolled_widths_and_tails() {
+        let a: Vec<_> = (0u64..=128)
+            .map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+            .collect();
+        let b: Vec<_> = a.iter().map(|x| !x.rotate_left(13)).collect();
+
+        // Offset one input by a word and cross both the 32- and 50-word boundaries.
+        for width in 0..=128 {
+            let a = &a[1..1 + width];
+            let b = &b[..width];
+            let expected = a
+                .iter()
+                .zip(b)
+                .map(|(&x, &y)| {
+                    (0..64)
+                        .filter(|bit| (x >> bit) & 1 != (y >> bit) & 1)
+                        .count()
+                })
+                .sum::<usize>();
+            assert_eq!(xor_count::<0>(a, b), expected, "width {width}");
+            assert_eq!(distance_xor_optimized(a, b), expected, "width {width}");
+        }
+    }
+
+    #[test]
+    fn xor_counts_every_bit_across_dispatch_boundaries() {
+        for width in [12, 15, 16, 17, 24, 31, 32, 33, 48, 49, 50, 96] {
+            let zeros = vec![0; width];
+            let mut other = vec![u64::MAX; width];
+            assert_eq!(distance_xor_optimized(&zeros, &zeros), 0);
+            assert_eq!(distance_xor_optimized(&zeros, &other), width * 64);
+            other.fill(0);
+            other[width - 1] = 1 << 63;
+            assert_eq!(distance_xor_optimized(&zeros, &other), 1);
+        }
+    }
+}
