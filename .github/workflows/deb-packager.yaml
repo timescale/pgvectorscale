@@ -65,13 +65,6 @@ jobs:
       run: |
         sudo apt-get install dpkg-dev debhelper build-essential
 
-    - name: Install PostgreSQL ${{ matrix.pg.major }}
-      uses: ./.github/actions/install-postgres
-      with:
-        pg-version: ${{ matrix.pg.version }}
-        pg-src-dir: ~/${{ env.PG_SRC_DIR }}
-        pg-install-dir: ~/${{ env.PG_INSTALL_DIR }}
-
     - name: Checkout ${{ env.TAG }}
       uses: actions/checkout@v4
       with:
@@ -79,14 +72,71 @@ jobs:
         ref: '${{ env.TAG_GIT_REF }}'
         path: ${{ env.TAG_DIR }}
 
+    - name: Extract tag metadata
+      id: tag_meta
+      env:
+        PG_MAJOR: ${{ matrix.pg.major }}
+      run: |
+        python3 - <<'EOF'
+        import os
+        import re
+
+        cargo_toml = os.path.join(os.environ["TAG_DIR"], "pgvectorscale", "Cargo.toml")
+        with open(cargo_toml, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        features_match = re.search(
+            r"^\[features\]\s*\n(.*?)(?=^\[|\Z)",
+            content,
+            re.MULTILINE | re.DOTALL,
+        )
+        features_block = features_match.group(1) if features_match else ""
+        pg_major = os.environ["PG_MAJOR"]
+        pg_supported = (
+            "true"
+            if re.search(rf"^pg{re.escape(pg_major)}\s*=", features_block, re.MULTILINE)
+            else "false"
+        )
+
+        deps_match = re.search(
+            r"^\[dependencies\]\s*\n(.*?)(?=^\[|\Z)",
+            content,
+            re.MULTILINE | re.DOTALL,
+        )
+        deps_block = deps_match.group(1) if deps_match else content
+        pgrx_match = re.search(
+            r'^pgrx\s*=\s*(?:"=?([^"]+)"|\{[^}]*version\s*=\s*"=?([^"]+)"[^}]*\})',
+            deps_block,
+            re.MULTILINE,
+        )
+        pgrx_version = (pgrx_match.group(1) or pgrx_match.group(2)) if pgrx_match else ""
+        if not pgrx_version:
+            raise SystemExit(f"Failed to extract pgrx version from {cargo_toml}")
+
+        print(f"Detected pgrx_version={pgrx_version}, pg{pg_major} supported={pg_supported}")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"pgrx_version={pgrx_version}\n")
+            out.write(f"pg_supported={pg_supported}\n")
+        EOF
+
+    - name: Install PostgreSQL ${{ matrix.pg.major }}
+      if: steps.tag_meta.outputs.pg_supported == 'true'
+      uses: ./.github/actions/install-postgres
+      with:
+        pg-version: ${{ matrix.pg.version }}
+        pg-src-dir: ~/${{ env.PG_SRC_DIR }}
+        pg-install-dir: ~/${{ env.PG_INSTALL_DIR }}
+
     - name: Install pgrx
+      if: steps.tag_meta.outputs.pg_supported == 'true'
       uses: ./.github/actions/install-pgrx
       with:
         pg-install-dir: ~/${{ env.PG_INSTALL_DIR }}
-        pgrx-version: 0.19.5
+        pgrx-version: ${{ steps.tag_meta.outputs.pgrx_version }}
 
     - name: Build Deb
       id: debbuild
+      if: steps.tag_meta.outputs.pg_supported == 'true'
       run: |
         export PATH=~/${{ env.PG_INSTALL_DIR }}/bin:$PATH
         (cd ${{ env.TAG_DIR }} && make package)
@@ -95,12 +145,14 @@ jobs:
     # Use a GH artifact, then we can make use of the (quite limited) GH API https://docs.github.com/en/rest/actions/artifacts
     # The artifact will have a TTL of 90 days
     - name: Upload deb as Artifact
+      if: steps.tag_meta.outputs.pg_supported == 'true'
       uses: actions/upload-artifact@v4
       with:
         name: pgvectorscale-${{ env.TAG }}-pg${{ matrix.pg.major }}-${{ matrix.platform.type }}
         path: pkgdump/pgvectorscale-*${{ env.TAG }}*.deb
 
     - name: Upload to packagecloud
+      if: steps.tag_meta.outputs.pg_supported == 'true'
       env:
         PACKAGECLOUD_TOKEN: ${{ secrets.IO_PACKAGECLOUD_TOKEN }}
       run: |
