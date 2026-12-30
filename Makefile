@@ -49,7 +49,7 @@ format:
 
 .PHONY: build
 build:
-	cd $(RUST_SRCDIR) && cargo build --features pg${PG_VERSION} $(EXTRA_RUST_ARGS)
+	cd $(RUST_SRCDIR) && cargo build --no-default-features --features "pg${PG_VERSION} build_parallel" $(EXTRA_RUST_ARGS)
 
 .PHONY: install-pgrx
 install-pgrx:
